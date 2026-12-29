@@ -1,24 +1,19 @@
-name: Deploy Province Helper web preview
+name: Package Province Helper web preview
 
 on:
   push:
     branches: [main]
+    paths:
+      - 'source/Province-Helper-source.zip'
+      - '.github/workflows/deploy-web-preview.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: github-pages
-  cancel-in-progress: true
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  package:
+    name: Package web preview
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -28,17 +23,12 @@ jobs:
         run: |
           mkdir -p extracted
           unzip -q source/Province-Helper-source.zip -d extracted
+          test -d extracted/web || { echo "web folder not found in source archive"; exit 1; }
 
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
+      - name: Upload web preview artifact
+        uses: actions/upload-artifact@v4
         with:
-          enablement: true
-
-      - name: Upload web preview
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: extracted/web
-
-      - name: Deploy
-        id: deployment
-        uses: actions/deploy-pages@v4
+          name: Province-Helper-Web-Preview
+          path: extracted/web/
+          if-no-files-found: error
+          retention-days: 30

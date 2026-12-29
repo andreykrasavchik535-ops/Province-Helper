@@ -42,26 +42,6 @@ jobs:
       - name: Install Tauri CLI
         run: npm install --no-audit --no-fund
 
-      - name: Generate required Windows icon
-        shell: pwsh
-        run: |
-          python -m pip install --disable-pip-version-check --quiet pillow
-          @'
-          from pathlib import Path
-          from PIL import Image
-
-          source = Path("src-tauri/icons/icon.png")
-          target = Path("src-tauri/icons/icon.ico")
-          if not source.is_file():
-              raise SystemExit(f"Required source icon not found: {source}")
-          image = Image.open(source).convert("RGBA")
-          image.save(target, format="ICO", sizes=[
-              (16, 16), (24, 24), (32, 32), (48, 48),
-              (64, 64), (128, 128), (256, 256)
-          ])
-          print(f"Created {target}")
-          '@ | python -
-
       - name: Build app without installer
         run: npm run tauri -- build --no-bundle
 
