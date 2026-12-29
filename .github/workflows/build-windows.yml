@@ -1,0 +1,76 @@
+name: Build Province Helper for Windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build portable Windows x64 EXE
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract merged source archive
+        shell: pwsh
+        run: |
+          Expand-Archive -LiteralPath "source/Province-Helper-source.zip" -DestinationPath "." -Force
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package.json
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Test calculation and storage helpers
+        run: npm test
+
+      - name: Install Tauri CLI
+        run: npm install --no-audit --no-fund
+
+      - name: Build app without installer
+        run: npm run tauri -- build --no-bundle
+
+      - name: Prepare portable EXE archive
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem "src-tauri/target/release" -File -Filter "*.exe" |
+            Where-Object { $_.BaseName -match "province" } |
+            Select-Object -First 1
+
+          if (-not $exe) {
+            throw "Province Helper executable was not found in src-tauri/target/release."
+          }
+
+          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+          Copy-Item $exe.FullName "dist/Province-Helper.exe"
+
+          $loader = Get-ChildItem "src-tauri/target/release" -Recurse -File -Filter "WebView2Loader.dll" -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+          if ($loader) {
+            Copy-Item $loader.FullName "dist/WebView2Loader.dll"
+          }
+
+          Compress-Archive -Path "dist/*" -DestinationPath "Province-Helper-Windows-x64.zip" -Force
+
+      - name: Upload portable Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Province-Helper-Windows-x64
+          path: Province-Helper-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 30
