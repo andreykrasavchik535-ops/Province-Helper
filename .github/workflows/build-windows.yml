@@ -1,9 +1,13 @@
 name: Build Province Helper for Windows
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "source/Province-Helper-source.zip"
+      - ".github/workflows/build-windows.yml"
 
 permissions:
   contents: read
@@ -16,19 +20,28 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract merged source archive
+      - name: Verify and extract application source
         shell: pwsh
         run: |
-          Expand-Archive -LiteralPath "source/Province-Helper-source.zip" -DestinationPath "." -Force
+          $archive = "source/Province-Helper-source.zip"
+          if (-not (Test-Path $archive)) {
+            throw "Missing $archive. Put the application archive at this exact repository path."
+          }
+
+          Expand-Archive -LiteralPath $archive -DestinationPath "." -Force
+
+          foreach ($required in @("package.json", "web/index.html", "src-tauri/Cargo.toml", "src-tauri/tauri.conf.json")) {
+            if (-not (Test-Path $required)) {
+              throw "Required project file was not found after extraction: $required"
+            }
+          }
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: package.json
 
-      - name: Install Rust
+      - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cache Rust dependencies
@@ -36,30 +49,32 @@ jobs:
         with:
           workspaces: "./src-tauri -> target"
 
-      - name: Test calculation and storage helpers
-        run: npm test
-
-      - name: Install Tauri CLI
+      - name: Install frontend and Tauri CLI dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Build app without installer
+      - name: Run tests
+        run: npm test
+
+      - name: Build portable Windows application
         run: npm run tauri -- build --no-bundle
 
       - name: Prepare portable EXE archive
         shell: pwsh
         run: |
-          $exe = Get-ChildItem "src-tauri/target/release" -File -Filter "*.exe" |
-            Where-Object { $_.BaseName -match "province" } |
+          $releaseDir = "src-tauri/target/release"
+          $exe = Get-ChildItem $releaseDir -File -Filter "*.exe" |
+            Where-Object { $_.BaseName -match "^province" } |
             Select-Object -First 1
 
           if (-not $exe) {
-            throw "Province Helper executable was not found in src-tauri/target/release."
+            Get-ChildItem $releaseDir -File | Select-Object Name
+            throw "Province Helper executable was not found in $releaseDir."
           }
 
           New-Item -ItemType Directory -Force -Path "dist" | Out-Null
           Copy-Item $exe.FullName "dist/Province-Helper.exe"
 
-          $loader = Get-ChildItem "src-tauri/target/release" -Recurse -File -Filter "WebView2Loader.dll" -ErrorAction SilentlyContinue |
+          $loader = Get-ChildItem $releaseDir -Recurse -File -Filter "WebView2Loader.dll" -ErrorAction SilentlyContinue |
             Select-Object -First 1
           if ($loader) {
             Copy-Item $loader.FullName "dist/WebView2Loader.dll"
